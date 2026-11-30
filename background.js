@@ -76,36 +76,61 @@ async function setState(tabId, state) {
 const openDialog = (tabId) => send(tabId, { type: 'openDialog' });
 
 // "Always rename" rules (same key logic as content.js):
-//   page rule  = "https://host/path"
+//   page rule  = path, plus "#/route" hashes always, plus ?query / #anchor when those flags are set
 //   site rule  = "site:host" (matches that host and its subdomains)
 // Shared hosting / multi-part suffixes: a "whole domain" rule must never cover everyone's sites on these.
 const PUBLIC_SUFFIXES = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.in', 'co.jp', 'co.nz', 'co.za', 'com.br', 'com.cn', 'com.mx',
   'github.io', 'gitlab.io', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'azurewebsites.net', 'web.app', 'firebaseapp.com',
   'blogspot.com', 'appspot.com', 'cloudfront.net', 'amazonaws.com', 'onrender.com', 'fly.dev', 'glitch.me', 'repl.co']);
-function ruleKeys(url) {
+const ROUTE_HASH = /^#!?\//;
+// same as content.js pageKey()
+function pageKey(url, matchQuery, matchAnchor) {
   try {
     const u = new URL(url);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'file:') return [];
-    const keys = [u.protocol + '//' + u.host + u.pathname.replace(/\/+$/, '')];
-    if (u.protocol !== 'file:' && !/^[\d.:[\]]+$/.test(u.hostname)) {
-      let h = u.hostname;
+    if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'file:') return null;
+    const route = ROUTE_HASH.test(u.hash) ? u.hash : '';
+    const anchor = !route && matchAnchor ? u.hash : '';
+    const query = matchQuery ? u.search : '';
+    return u.protocol + '//' + u.host + u.pathname.replace(/\/+$/, '') + query + route + anchor;
+  } catch { return null; }
+}
+// same as content.js pageCandidates(): most specific first, only the optional parts the URL really has
+function pageCandidates(url) {
+  let u;
+  try { u = new URL(url); } catch { return []; }
+  const hasQuery = !!u.search;
+  const hasAnchor = !!u.hash && !ROUTE_HASH.test(u.hash);
+  const out = [];
+  for (const [mq, ma] of [[true, true], [true, false], [false, true], [false, false]]) {
+    const q = mq && hasQuery;
+    const a = ma && hasAnchor;
+    const key = pageKey(url, q, a);
+    if (key && !out.some((c) => c.key === key)) out.push({ key, mq: q, ma: a });
+  }
+  return out;
+}
+function siteKeys(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return [];
+    if (/^[\d.:[\]]+$/.test(u.hostname)) return [];
+    const keys = [];
+    let h = u.hostname;
+    keys.push('site:' + h);
+    while (h.split('.').length > 2) {
+      h = h.slice(h.indexOf('.') + 1);
+      if (PUBLIC_SUFFIXES.has(h)) break;
       keys.push('site:' + h);
-      while (h.split('.').length > 2) {
-        h = h.slice(h.indexOf('.') + 1);
-        if (PUBLIC_SUFFIXES.has(h)) break;
-        keys.push('site:' + h);
-      }
     }
     return keys;
   } catch { return []; }
 }
 // key for a favorite's scope: 'page' | 'site' | 'domain'
-function scopeKey(url, scope) {
-  const keys = ruleKeys(url);
-  if (!keys.length) return null;
-  if (scope === 'site') return keys[1] || keys[0];
-  if (scope === 'domain') return keys.length > 2 ? keys[2] : keys[1] || keys[0];
-  return keys[0];
+function scopeKey(url, scope, matchQuery, matchAnchor) {
+  const sites = siteKeys(url);
+  if (scope === 'site' && sites.length) return sites[0];
+  if (scope === 'domain' && sites.length) return sites[1] || sites[0];
+  return pageKey(url, !!matchQuery, !!matchAnchor);
 }
 async function saveRule(key, state) {
   if (!key) return false;
@@ -117,7 +142,7 @@ async function saveRule(key, state) {
 // removes whichever rule currently applies to this url
 async function deleteMatchingRule(url) {
   const { rules = {} } = await chrome.storage.local.get('rules');
-  const key = ruleKeys(url).find((k) => rules[k]);
+  const key = [...pageCandidates(url).map((c) => c.key), ...siteKeys(url)].find((k) => rules[k]);
   if (!key) return;
   delete rules[key];
   await chrome.storage.local.set({ rules });
@@ -134,7 +159,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const fav = (await getFavs()).find((f) => f.id === id.slice(4));
     if (!fav) return;
     const state = { title: fav.name, emoji: fav.emoji || '', bg: fav.bg || '', favicon: !!fav.emoji, inTitle: false, mode: fav.mode || 'replace' };
-    if (fav.always && (await saveRule(scopeKey(url, fav.scope || 'page'), state))) {
+    if (fav.always && (await saveRule(scopeKey(url, fav.scope || 'page', fav.matchQuery, fav.matchAnchor), state))) {
       // the saved rule re-applies by itself, so no per-tab state is needed
       await chrome.storage.session.remove('tab' + tab.id);
       await send(tab.id, { type: 'apply', state });

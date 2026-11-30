@@ -33,28 +33,59 @@
     'blogspot.com', 'appspot.com', 'cloudfront.net', 'amazonaws.com', 'onrender.com', 'fly.dev', 'glitch.me', 'repl.co']);
 
   // ---------- rule keys ----------
-  // Page rule: "https://host/path". Site/domain rule: "site:host" (matches host and its subdomains).
-  // Most specific first: page, exact host, then parent domains (never a bare TLD).
-  function ruleKeys(url) {
+  // Page rule key = the path, plus optional parts:
+  //   "#/route" or "#!/route" hash (single-page apps)  always included
+  //   "?query"                                          only if matchQuery
+  //   plain "#anchor"                                   only if matchAnchor
+  // Site/domain rule: "site:host" (matches host and its subdomains).
+  const ROUTE_HASH = /^#!?\//;
+  function pageKey(url, matchQuery, matchAnchor) {
     try {
       const u = new URL(url);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'file:') return [];
-      const keys = [u.protocol + '//' + u.host + u.pathname.replace(/\/+$/, '')];
-      if (u.protocol !== 'file:' && !/^[\d.:[\]]+$/.test(u.hostname)) {
-        let h = u.hostname;
+      if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'file:') return null;
+      const route = ROUTE_HASH.test(u.hash) ? u.hash : '';
+      const anchor = !route && matchAnchor ? u.hash : '';
+      const query = matchQuery ? u.search : '';
+      return u.protocol + '//' + u.host + u.pathname.replace(/\/+$/, '') + query + route + anchor;
+    } catch { return null; }
+  }
+  // Candidate page keys, most specific first. Each reports only the optional parts it actually uses.
+  function pageCandidates(url) {
+    let u;
+    try { u = new URL(url); } catch { return []; }
+    const hasQuery = !!u.search;
+    const hasAnchor = !!u.hash && !ROUTE_HASH.test(u.hash);
+    const out = [];
+    for (const [mq, ma] of [[true, true], [true, false], [false, true], [false, false]]) {
+      const q = mq && hasQuery;
+      const a = ma && hasAnchor;
+      const key = pageKey(url, q, a);
+      if (key && !out.some((c) => c.key === key)) out.push({ key, mq: q, ma: a });
+    }
+    return out;
+  }
+  // Most specific first: exact host, then parent domains (never a bare TLD).
+  function siteKeys(url) {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return [];
+      if (/^[\d.:[\]]+$/.test(u.hostname)) return [];
+      const keys = [];
+      let h = u.hostname;
+      keys.push('site:' + h);
+      while (h.split('.').length > 2) {
+        h = h.slice(h.indexOf('.') + 1);
+        if (PUBLIC_SUFFIXES.has(h)) break;
         keys.push('site:' + h);
-        while (h.split('.').length > 2) {
-          h = h.slice(h.indexOf('.') + 1);
-          if (PUBLIC_SUFFIXES.has(h)) break;
-          keys.push('site:' + h);
-        }
       }
       return keys;
     } catch { return []; }
   }
-  const myKey = () => ruleKeys(location.href)[0] || null;
+  const canRule = () => pageCandidates(location.href).length > 0;
+  // page rules first (most specific), then site/domain rules
   function findRule(rules, url) {
-    for (const key of ruleKeys(url)) if (rules[key]) return { key, state: rules[key] };
+    for (const c of pageCandidates(url)) if (rules[c.key]) return { kind: 'page', key: c.key, mq: c.mq, ma: c.ma, state: rules[c.key] };
+    for (const key of siteKeys(url)) if (rules[key]) return { kind: 'site', key, state: rules[key] };
     return null;
   }
   const hostMatches = (list, host) => !!host && (list || []).some((e) => host === e || host.endsWith('.' + e));
@@ -238,6 +269,8 @@
     .sw-custom { width: 26px; height: 26px; padding: 0; border: 0; background: none; cursor: pointer; }
     .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; }
     .chk.disabled { opacity: .5; }
+    .opts { display: flex; flex-wrap: wrap; gap: 6px 18px; padding-left: 4px; }
+    .opts .chk { font-size: 12px; color: var(--muted); }
     .chk select { width: auto; flex: 1; min-width: 0; }
     .preview { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--alt); border: 1px solid var(--line); border-radius: 8px 8px 0 0; font-size: 13px; }
     .preview .pf { font-size: 14px; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 5px; flex: none; }
@@ -301,7 +334,7 @@
     const old = document.getElementById(HOST_ID);
     if (old) old.remove();
 
-    const key = myKey();
+    const key = canRule(); // true when a page rule can be made on this address
     const hostname = location.hostname;
     const favs0 = await loadFavs();
     let favs = favs0;
@@ -309,9 +342,9 @@
     const matched = findRule(await loadRules(), location.href);
     let bg = (state && state.bg) || '';
 
-    // where an "always" rule can apply
+    // where an "always" rule can apply (the "this page" key depends on the ?query / #anchor boxes)
     const siteCapable = !!key && /^https?:$/.test(location.protocol) && !/^[\d.:[\]]+$/.test(hostname);
-    const scopes = [{ v: 'page', label: 'This page', key }];
+    const scopes = [{ v: 'page', label: 'This page', key: null }];
     if (siteCapable) {
       scopes.push({ v: 'site', label: `Whole site (${hostname})`, key: 'site:' + hostname });
       const parent = hostname.split('.').slice(1).join('.');
@@ -320,7 +353,7 @@
       }
     }
     let initialScope = 'page';
-    if (matched) {
+    if (matched && matched.kind === 'site') {
       const hit = scopes.find((s) => s.key === matched.key);
       if (hit) initialScope = hit.v;
       else { scopes.push({ v: 'matched', label: `Whole domain (${matched.key.slice(5)})`, key: matched.key }); initialScope = 'matched'; }
@@ -338,6 +371,15 @@
     const alwaysChk = h('input', { type: 'checkbox', checked: !!matched, disabled: !key });
     const scopeSel = h('select', { disabled: !matched }, scopes.map((s) => h('option', { value: s.v, text: s.label })));
     scopeSel.value = initialScope;
+    // optional parts of a "this page" rule; off by default (a saved rule's own flags win)
+    const pageRule = matched && matched.kind === 'page' ? matched : null;
+    const mqChk = h('input', { type: 'checkbox', checked: !!(pageRule && pageRule.mq) });
+    const maChk = h('input', { type: 'checkbox', checked: !!(pageRule && pageRule.ma) });
+    const optsEl = h('div', { class: 'opts' },
+      h('label', { class: 'chk', title: 'On: the rule applies only to this exact ?query. Off: any query matches.' }, mqChk, 'Match ?query'),
+      h('label', { class: 'chk', title: 'On: the #section must match too. Off: any plain #section matches. #/route hashes are always matched.' }, maChk, 'Match #anchor'));
+    // the key for the chosen "this page" flags
+    const pageRuleKey = () => pageKey(location.href, mqChk.checked, maChk.checked);
     const pf = h('span', { class: 'pf' });
     const pt = h('span', { class: 'pt' });
     const recentEl = h('div', { class: 'recent hidden' });
@@ -354,6 +396,9 @@
       pf.style.background = showIcon && bg ? bg : 'transparent';
       pt.textContent = composeTitle({ title: nameIn.value.trim(), emoji: e, inTitle: titleChk.checked, mode: modeSel.value }, live) || live;
       scopeSel.disabled = !alwaysChk.checked;
+      const pageScope = scopeSel.value === 'page';
+      mqChk.disabled = maChk.disabled = !alwaysChk.checked || !pageScope;
+      optsEl.style.display = alwaysChk.checked && pageScope ? '' : 'none';
     }
 
     // recent emojis
@@ -384,10 +429,16 @@
       modeSel.value = f.mode || 'replace';
       alwaysChk.checked = !!f.always && !alwaysChk.disabled;
       if (scopes.some((s) => s.v === f.scope)) scopeSel.value = f.scope;
+      mqChk.checked = !!f.matchQuery;
+      maChk.checked = !!f.matchAnchor;
       pickBg(f.bg || '');
+      update();
     }
 
-    const currentRuleKey = () => (scopes.find((s) => s.v === scopeSel.value) || scopes[0]).key;
+    const currentRuleKey = () => {
+      const s = scopes.find((x) => x.v === scopeSel.value) || scopes[0];
+      return s.v === 'page' ? pageRuleKey() : s.key;
+    };
 
     async function applyNow() {
       const title = nameIn.value.trim();
@@ -398,7 +449,8 @@
       const always = alwaysChk.checked && !!key;
       if (always) {
         const target = currentRuleKey();
-        if (matched && matched.key === key && target !== key) await deleteRule(key); // moved from "this page" to a wider scope
+        // the page rule moved to a wider scope or different ?query/#anchor flags: drop the old key
+        if (pageRule && target !== pageRule.key) await deleteRule(pageRule.key);
         await saveRule(target, st);
       } else if (matched) {
         await deleteRule(matched.key);
@@ -437,7 +489,8 @@
       const emoji = firstGrapheme(emojiIn.value);
       pushRecent(emoji);
       const scope = scopeSel.value === 'matched' ? 'domain' : scopeSel.value;
-      const entry = { name, emoji, bg: emoji && HEX.test(bg) ? bg : '', always: alwaysChk.checked && !!key, scope, mode: modeSel.value };
+      const entry = { name, emoji, bg: emoji && HEX.test(bg) ? bg : '', always: alwaysChk.checked && !!key, scope, mode: modeSel.value,
+        matchQuery: mqChk.checked, matchAnchor: maChk.checked };
       const idx = favs.findIndex((f) => f.name === name); // same name = update
       if (idx >= 0) favs = favs.map((f, i) => (i === idx ? { ...f, ...entry } : f));
       else favs = [...favs, { id: (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()), ...entry }];
@@ -448,7 +501,7 @@
     });
 
     [nameIn, emojiIn, favChk, titleChk, alwaysChk].forEach((el) => el.addEventListener('input', update));
-    [favChk, titleChk, alwaysChk, modeSel].forEach((el) => el.addEventListener('change', update));
+    [favChk, titleChk, alwaysChk, modeSel, scopeSel, mqChk, maChk].forEach((el) => el.addEventListener('change', update));
     nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyNow(); });
     emojiIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') applyNow(); });
 
@@ -474,6 +527,7 @@
         h('label', { class: 'chk' }, titleChk, 'Also show emoji in the tab name'),
         h('div', { class: 'chk' + (key ? '' : ' disabled'), title: key ? 'Apply this rename automatically every time you open it' : 'Not available on this kind of page' },
           h('label', { class: 'chk' }, alwaysChk, 'Always rename'), scopeSel),
+        optsEl,
         h('div', {}, h('div', { class: 'preview' }, pf, pt), h('p', { class: 'hint', text: 'Preview of how the tab will look. Tip: Win + . opens the full emoji keyboard.' })),
         neverBtn,
         h('div', { class: 'actions' },
@@ -528,7 +582,7 @@
     .catch(() => {});
 
   // Rules are read straight from storage so there's no wait on the background worker.
-  if (myKey()) {
+  if (canRule()) {
     chrome.storage.local.get('rules')
       .then(async (r) => {
         await exclusionReady;

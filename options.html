@@ -55,7 +55,7 @@
   </div>
 
   <h2>🔁 Always-renamed pages and sites</h2>
-  <p class="sub">Created with “Always rename” in the rename dialog. A page rule wins over a site rule. Page matching ignores the part of the address after <code>?</code> and <code>#</code>.</p>
+  <p class="sub">Created with “Always rename” in the rename dialog. A page rule wins over a site rule. A page rule matches the path. <code>#/route</code> hashes are always part of it; <code>?query</code> and plain <code>#anchor</code> count only if “Match ?query” / “Match #anchor” was ticked when the rule was made.</p>
   <div id="rules"></div>
 
   <h2>🚫 Never touch these sites</h2>
