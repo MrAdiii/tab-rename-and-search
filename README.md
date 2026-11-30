@@ -1,4 +1,4 @@
-# Tab Rename & Search
+# Tab Rename
 
 Chrome/Edge (Manifest V3) extension to rename tabs, use an emoji (with optional colored background) as the favicon, keep favorite names, and jump between tabs with a search box.
 
@@ -12,7 +12,7 @@ Chrome/Edge (Manifest V3) extension to rename tabs, use an emoji (with optional 
   - **Rename this tab** opens the dialog:
     - **Name** and **How to use this name**: replace the page's title, or put the name *before* / *after* the page's live title (e.g. `Work – Inbox (3)`), so counters and page changes still show.
     - **Emoji** (type/paste any emoji, Win + . for the keyboard, or pick from Recent), **icon background color**, favicon / in-title options.
-    - **Always rename** (unticked by default) remembers the rename, with a scope: **this page** (address without `?query`/`#hash`), **whole site** (that host and its subdomains), or **whole domain** (the parent domain, e.g. `sharepoint.com`). A page rule beats a site rule.
+    - **Always rename** (unticked by default) remembers the rename, with a scope: **this page** (the path; `#/route` hashes are always included; tick **Match ?query** and/or **Match #anchor** to include those too, so the rule needs the exact full address), **whole site** (that host and its subdomains), or **whole domain** (the parent domain, e.g. `sharepoint.com`). A page rule beats a site rule.
     - **Favorites** side panel: click to fill, double-click to apply, **Save as favorite** (same name = update; saves the mode, color, and always/scope too).
     - **🚫 Never rename on this site** adds the site to the never-touch list.
   - **Reset tab name and icon** restores the page's own title and icon and removes the rule that applies to it.

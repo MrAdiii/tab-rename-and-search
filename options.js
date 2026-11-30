@@ -87,8 +87,9 @@ document.getElementById('export').onclick = () => {
   const data = {
     app: 'tab-rename',
     version: 2,
-    favorites: favs.map(({ name, emoji, bg, always, scope, mode }) => ({
-      name, emoji: emoji || '', bg: bg || '', always: !!always, scope: scope || 'page', mode: mode || 'replace'
+    favorites: favs.map(({ name, emoji, bg, always, scope, mode, matchQuery, matchAnchor }) => ({
+      name, emoji: emoji || '', bg: bg || '', always: !!always, scope: scope || 'page', mode: mode || 'replace',
+      matchQuery: !!matchQuery, matchAnchor: !!matchAnchor
     }))
   };
   const a = mk('a', {
@@ -124,7 +125,9 @@ fileIn.addEventListener('change', async () => {
         bg: HEX.test(raw.bg) ? raw.bg : '',
         always: raw.always === true,
         scope: SCOPES.includes(raw.scope) ? raw.scope : 'page',
-        mode: MODES.includes(raw.mode) ? raw.mode : 'replace'
+        mode: MODES.includes(raw.mode) ? raw.mode : 'replace',
+        matchQuery: raw.matchQuery === true,
+        matchAnchor: raw.matchAnchor === true
       });
       added++;
     }
