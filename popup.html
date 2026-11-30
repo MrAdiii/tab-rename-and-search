@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Switch tabs</title>
+<style>
+  :root { --bg:#fff; --alt:#f4f5f8; --fg:#1d1f27; --muted:#6b7080; --line:#dfe2ea; --accent:#5b5bd6; --accent-fg:#fff; --sel:#e9eaf6; --danger:#d93a3a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#23252e; --alt:#1b1d24; --fg:#eceef5; --muted:#98a0b3; --line:#383b48; --accent:#8b8bf0; --accent-fg:#14151b; --sel:#2f3140; --danger:#ff6b6b; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { width: 440px; background: var(--bg); color: var(--fg); font: 14px/1.35 system-ui, "Segoe UI", sans-serif; }
+  .search { padding: 10px; border-bottom: 1px solid var(--line); }
+  #q { width: 100%; font: inherit; font-size: 15px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--alt); color: var(--fg); }
+  #q:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #list { max-height: 380px; overflow-y: auto; padding: 6px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+  .row.sel { background: var(--sel); }
+  .fav { width: 18px; height: 18px; flex: none; border-radius: 3px; }
+  .fav.fallback { display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
+  .txt { flex: 1; min-width: 0; }
+  .ti, .su { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .su { color: var(--muted); font-size: 12px; }
+  .tag { flex: none; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+  .close { flex: none; width: 28px; height: 28px; display: none; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; padding: 0; }
+  .row.sel .close, .row:hover .close { display: flex; }
+  .close:hover { background: rgba(217,58,58,.14); color: var(--danger); }
+  .close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .sep { display: flex; align-items: center; gap: 8px; margin: 8px 6px 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .sep::before, .sep::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  .foot { display: flex; justify-content: space-between; gap: 8px; padding: 7px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; background: var(--alt); }
+</style>
+</head>
+<body>
+  <div class="search"><input id="q" type="text" placeholder="Search open tabs, bookmarks and history…" autocomplete="off" spellcheck="false" autofocus></div>
+  <div id="list" role="listbox"></div>
+  <div class="foot"><span id="count"></span><span>↑↓ move · Enter switch · Esc close</span></div>
+  <script src="popup.js"></script>
+</body>
+</html>
