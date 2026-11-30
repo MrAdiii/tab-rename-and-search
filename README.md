@@ -1,4 +1,4 @@
-# Tab Rename
+# Tab Rename & Search
 
 Chrome/Edge (Manifest V3) extension to rename tabs, use an emoji (with optional colored background) as the favicon, keep favorite names, and jump between tabs with a search box.
 
